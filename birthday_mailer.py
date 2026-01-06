@@ -387,19 +387,33 @@ def generate_pdf_report(analytics, status_message, invalid_details=None, correct
         
         pdf.ln(5)
     
-    # Corrections Section
+    # Corrections Section with table
     if corrections_details:
         pdf.set_font("Arial", "B", 14)
         pdf.set_text_color(0, 51, 102)
         pdf.cell(0, 10, f"3. Email Corrections ({len(corrections_details)})", 0, 1)
-        pdf.set_font("Arial", "", 10)
+        pdf.ln(3)
+        
+        # Table header
+        pdf.set_font("Arial", "B", 10)
+        pdf.set_fill_color(0, 102, 0)
+        pdf.set_text_color(255, 255, 255)
+        pdf.cell(15, 8, "S/N", 1, 0, "C", True)
+        pdf.cell(35, 8, "MRN", 1, 0, "C", True)
+        pdf.cell(50, 8, "Original", 1, 0, "C", True)
+        pdf.cell(0, 8, "Corrected To", 1, 1, "C", True)
+        
+        # Table rows
+        pdf.set_font("Arial", "", 9)
         pdf.set_text_color(0, 0, 0)
+        pdf.set_fill_color(240, 255, 240)
         
-        for correction in corrections_details[:15]:
-            pdf.cell(0, 6, f"  [{format_mrn(correction['mrn'])}] {clean_name(correction['name'])}: {correction['original']} -> {correction['corrected']}", 0, 1)
-        
-        if len(corrections_details) > 15:
-            pdf.cell(0, 6, f"  ... and {len(corrections_details) - 15} more corrections", 0, 1)
+        for i, correction in enumerate(corrections_details, 1):
+            fill = (i % 2 == 0)
+            pdf.cell(15, 7, str(i), 1, 0, "C", fill)
+            pdf.cell(35, 7, format_mrn(correction.get('mrn', 'N/A')), 1, 0, "C", fill)
+            pdf.cell(50, 7, str(correction.get('original', 'N/A')), 1, 0, "L", fill)
+            pdf.cell(0, 7, str(correction.get('corrected', 'N/A')), 1, 1, "L", fill)
         
         pdf.ln(5)
     
