@@ -403,19 +403,33 @@ def generate_pdf_report(analytics, status_message, invalid_details=None, correct
         
         pdf.ln(5)
     
-    # Invalid Emails Section
+    # Invalid Emails Section with full list
     if invalid_details:
         pdf.set_font("Arial", "B", 14)
         pdf.set_text_color(204, 0, 0)
         pdf.cell(0, 10, f"4. Invalid Emails ({len(invalid_details)})", 0, 1)
-        pdf.set_font("Arial", "", 10)
+        pdf.ln(3)
+        
+        # Table header
+        pdf.set_font("Arial", "B", 10)
+        pdf.set_fill_color(204, 0, 0)
+        pdf.set_text_color(255, 255, 255)
+        pdf.cell(15, 8, "S/N", 1, 0, "C", True)
+        pdf.cell(35, 8, "MRN", 1, 0, "C", True)
+        pdf.cell(60, 8, "Full Name", 1, 0, "C", True)
+        pdf.cell(0, 8, "Invalid Email", 1, 1, "C", True)
+        
+        # Table rows
+        pdf.set_font("Arial", "", 9)
         pdf.set_text_color(0, 0, 0)
+        pdf.set_fill_color(255, 240, 240)
         
-        for invalid in invalid_details[:15]:
-            pdf.cell(0, 6, f"  [{format_mrn(invalid['mrn'])}] {clean_name(invalid['name'])}: {invalid['email']}", 0, 1)
-        
-        if len(invalid_details) > 15:
-            pdf.cell(0, 6, f"  ... and {len(invalid_details) - 15} more invalid emails", 0, 1)
+        for i, invalid in enumerate(invalid_details, 1):
+            fill = (i % 2 == 0)
+            pdf.cell(15, 7, str(i), 1, 0, "C", fill)
+            pdf.cell(35, 7, format_mrn(invalid.get('mrn', 'N/A')), 1, 0, "C", fill)
+            pdf.cell(60, 7, clean_name(invalid.get('name', 'N/A')), 1, 0, "L", fill)
+            pdf.cell(0, 7, str(invalid.get('email', 'N/A')), 1, 1, "L", fill)
         
         pdf.ln(5)
     
