@@ -13,6 +13,7 @@ import pickle
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.mime.image import MIMEImage
+from email.mime.application import MIMEApplication
 
 from dotenv import dotenv_values
 
@@ -120,39 +121,6 @@ def save_sent_log(log):
     with open(SENT_LOG_FILE_PATH, 'wb') as f:
         pickle.dump(log, f)
 
-def validate_email_entry(val, invalid_emails):
-    if not val or str(val).lower() in ['nan', 'none', '']:
-        invalid_emails.append(str(val))
-        return []
-    # Split by comma
-    emails = [e.strip() for e in str(val).split(',') if e.strip()]
-    valid_emails = []
-    for email in emails:
-        cleaned = clean_email_raw(email)
-        if not cleaned:
-            continue
-        original_cleaned = cleaned
-        if not is_valid_email_format(cleaned):
-            # Try correction
-            corrected = attempt_email_correction(cleaned)
-            if corrected and is_valid_email_format(corrected):
-                domain = corrected.rsplit('@', 1)[-1]
-                if has_mx_record(domain):
-                    print(f"Corrected invalid email '{email}' to '{corrected}'")
-                    cleaned = corrected
-                else:
-                    continue
-            else:
-                continue
-        # MX check (optional)
-        domain = cleaned.rsplit('@', 1)[-1]
-        if not has_mx_record(domain):
-            continue
-        valid_emails.append(cleaned)
-    if not valid_emails:
-        invalid_emails.append(str(val))
-    return valid_emails
-
 def attempt_email_correction(email):
     """Attempt to correct common email errors."""
     if not email:
@@ -192,7 +160,6 @@ def retry_sendmail(server, sender, recipients, msg, max_retries=3, backoff=2):
     return False
 
 # --- File Paths ---
-# Make sure these files exist in the same directory as the script
 EXCEL_FILE_PATH = "January_2026.xlsx"
 BIRTHDAY_IMAGE_PATH = "birthday.png"
 CACHE_FILE_PATH = "email_cache.pkl"
@@ -232,9 +199,9 @@ def send_birthday_email(recipient_to, recipients_bcc, subject, body, image_path)
         all_recipients = [recipient_to] + recipients_bcc
         retry_sendmail(server, EMAIL_SENDER, all_recipients, msg.as_string())
 
-def send_notification_email(subject, body):
+def send_notification_email(subject, body, attachment_path=None):
     """
-    Sends a plain text notification email to the admins.
+    Sends a plain text notification email to the admins, optionally with attachment.
     """
     if not ADMIN_EMAILS:
         print("Warning: ADMIN_EMAILS not set. Skipping email notification.")
@@ -249,6 +216,13 @@ def send_notification_email(subject, body):
     msg["To"] = ", ".join(ADMIN_EMAILS)
     msg["Subject"] = subject
     msg.attach(MIMEText(body, "plain"))
+
+    # Attach PDF if provided
+    if attachment_path and os.path.exists(attachment_path):
+        with open(attachment_path, "rb") as f:
+            attach_part = MIMEApplication(f.read(), _subtype="pdf")
+            attach_part.add_header("Content-Disposition", "attachment", filename=os.path.basename(attachment_path))
+            msg.attach(attach_part)
 
     try:
         with smtplib.SMTP(SMTP_SERVER, SMTP_PORT) as server:
@@ -268,8 +242,6 @@ def send_telegram_notification(message):
         return
     
     # Escape markdown special characters for Telegram
-    import html
-    # Telegram uses MarkdownV2, need to escape special chars
     special_chars = ['_', '*', '[', ']', '(', ')', '~', '`', '>', '#', '+', '-', '=', '|', '{', '}', '.', '!']
     escaped_message = message
     for char in special_chars:
@@ -291,6 +263,161 @@ def send_telegram_notification(message):
     except Exception as e:
         print(f"Failed to send Telegram notification: {e}")
 
+def generate_pdf_report(analytics, status_message, df_original=None, invalid_details=None, corrections_details=None, filename=None):
+    """
+    Generate a professional PDF report for supervisor submission.
+    """
+    try:
+        from fpdf import FPDF
+    except ImportError:
+        print("Warning: fpdf not installed. Skipping PDF report generation.")
+        print("Install with: pip install fpdf")
+        return None
+    
+    class PDFReport(FPDF):
+        def header(self):
+            # Logo (optional)
+            if os.path.exists("ncs_logo.png"):
+                self.image("ncs_logo.png", 10, 8, 33)
+            
+            # NCS Header
+            self.set_font("Arial", "B", 16)
+            self.set_text_color(0, 51, 102)  # Dark blue
+            self.cell(0, 10, "NCS Birthday Mailer", 0, 1, "R")
+            self.set_font("Arial", "I", 10)
+            self.set_text_color(128, 128, 128)
+            self.cell(0, 6, "Daily Analytics Report", 0, 1, "R")
+            self.ln(5)
+            
+            # Horizontal line
+            self.set_draw_color(0, 51, 102)
+            self.line(10, 45, 200, 45)
+            self.ln(10)
+        
+        def footer(self):
+            self.set_y(-15)
+            self.set_font("Arial", "I", 8)
+            self.set_text_color(128, 128, 128)
+            self.cell(0, 10, f"Generated on {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} | Page {self.page_no()}", 0, 0, "C")
+    
+    # Create PDF
+    pdf = PDFReport()
+    pdf.add_page()
+    
+    # Report date
+    pdf.set_font("Arial", "B", 12)
+    pdf.set_text_color(0, 0, 0)
+    pdf.cell(0, 10, f"Report Date: {datetime.now().strftime('%Y-%m-%d')}", 0, 1)
+    
+    # Mode indicator
+    mode_text = " [DRY RUN - NO EMAILS SENT]" if not SEND_EMAIL_ENABLED else ""
+    pdf.set_font("Arial", "B", 14)
+    pdf.set_text_color(0, 102, 0)  # Green for success
+    pdf.cell(0, 10, f"Status: {status_message}{mode_text}", 0, 1)
+    pdf.ln(5)
+    
+    # Summary Section
+    pdf.set_font("Arial", "B", 14)
+    pdf.set_text_color(0, 51, 102)
+    pdf.cell(0, 10, "1. Summary", 0, 1)
+    pdf.set_font("Arial", "", 11)
+    pdf.set_text_color(0, 0, 0)
+    
+    summary_items = [
+        ("Total Rows Processed", analytics.get('total_rows', 0)),
+        ("Valid Emails Found", analytics.get('valid_emails', 0)),
+        ("Birthdays Found Today", analytics.get('birthdays_found', 0)),
+        ("Emails Sent", analytics.get('emails_sent', 0)),
+        ("Send Failures", analytics.get('send_failures', 0)),
+        ("Skipped Sends (already sent)", analytics.get('skipped_sends', 0)),
+        ("Email Corrections Made", len(analytics.get('corrections', []))),
+        ("Invalid Emails", len(analytics.get('invalid_emails', []))),
+    ]
+    
+    for label, value in summary_items:
+        pdf.set_font("Arial", "B", 10)
+        pdf.cell(80, 8, f"{label}:", 0, 0)
+        pdf.set_font("Arial", "", 10)
+        pdf.cell(0, 8, str(value), 0, 1)
+    
+    pdf.ln(5)
+    
+    # Today's Birthdays Section
+    if analytics.get('today_birthdays'):
+        pdf.set_font("Arial", "B", 14)
+        pdf.set_text_color(0, 51, 102)
+        pdf.cell(0, 10, f"2. Today's Birthdays ({len(analytics['today_birthdays'])})", 0, 1)
+        pdf.ln(3)
+        
+        # Table header
+        pdf.set_font("Arial", "B", 10)
+        pdf.set_fill_color(0, 51, 102)
+        pdf.set_text_color(255, 255, 255)
+        pdf.cell(15, 8, "S/N", 1, 0, "C", True)
+        pdf.cell(35, 8, "MRN", 1, 0, "C", True)
+        pdf.cell(60, 8, "Full Name", 1, 0, "C", True)
+        pdf.cell(0, 8, "Email Address", 1, 1, "C", True)
+        
+        # Table rows
+        pdf.set_font("Arial", "", 9)
+        pdf.set_text_color(0, 0, 0)
+        pdf.set_fill_color(245, 245, 245)
+        
+        for i, bday in enumerate(analytics['today_birthdays'], 1):
+            fill = (i % 2 == 0)  # Alternate row colors
+            pdf.cell(15, 7, str(i), 1, 0, "C", fill)
+            pdf.cell(35, 7, str(bday.get('mrn', 'N/A')), 1, 0, "C", fill)
+            pdf.cell(60, 7, str(bday.get('name', 'N/A')), 1, 0, "L", fill)
+            pdf.cell(0, 7, str(bday.get('email', 'N/A')), 1, 1, "L", fill)
+        
+        pdf.ln(5)
+    
+    # Corrections Section
+    if corrections_details:
+        pdf.set_font("Arial", "B", 14)
+        pdf.set_text_color(0, 51, 102)
+        pdf.cell(0, 10, f"3. Email Corrections ({len(corrections_details)})", 0, 1)
+        pdf.set_font("Arial", "", 10)
+        pdf.set_text_color(0, 0, 0)
+        
+        for correction in corrections_details[:15]:
+            pdf.cell(0, 6, f"  • {correction['mrn']} | {correction['name']}: {correction['original']} → {correction['corrected']}", 0, 1)
+        
+        if len(corrections_details) > 15:
+            pdf.cell(0, 6, f"  ... and {len(corrections_details) - 15} more corrections", 0, 1)
+        
+        pdf.ln(5)
+    
+    # Invalid Emails Section
+    if invalid_details:
+        pdf.set_font("Arial", "B", 14)
+        pdf.set_text_color(204, 0, 0)  # Red for issues
+        pdf.cell(0, 10, f"4. Invalid Emails ({len(invalid_details)})", 0, 1)
+        pdf.set_font("Arial", "", 10)
+        pdf.set_text_color(0, 0, 0)
+        
+        for invalid in invalid_details[:15]:
+            pdf.cell(0, 6, f"  • {invalid['mrn']} | {invalid['name']}: {invalid['email']}", 0, 1)
+        
+        if len(invalid_details) > 15:
+            pdf.cell(0, 6, f"  ... and {len(invalid_details) - 15} more invalid emails", 0, 1)
+        
+        pdf.ln(5)
+    
+    # Footer note
+    pdf.ln(10)
+    pdf.set_font("Arial", "I", 8)
+    pdf.set_text_color(128, 128, 128)
+    pdf.multi_cell(0, 5, "This report was automatically generated by the NCS Birthday Mailer System. For questions, contact the IT Department.")
+    
+    # Save PDF
+    if filename is None:
+        filename = f"birthday_mailer_report_{datetime.now().strftime('%Y-%m-%d')}.pdf"
+    
+    pdf.output(filename)
+    print(f"PDF report generated: {filename}")
+    return filename
+
 
 def check_birthdays_and_send_email():
     """
@@ -306,8 +433,20 @@ def check_birthdays_and_send_email():
         'corrections': [],
         'invalid_emails': [],
         'skipped_sends': 0,
-        'today_birthdays': []  # List of (MRN, email) tuples for today's birthdays
+        'today_birthdays': []
     }
+    
+    invalid_details = []  # List of {mrn, name, email}
+    corrections_details = []  # List of {mrn, name, original, corrected}
+    invalid_emails = []  # Initialize here for all code paths
+    
+    # Load original Excel for MRN and FULLNAME
+    try:
+        df_original = pd.read_excel(EXCEL_FILE_PATH)
+        df_original.columns = df_original.columns.str.strip().str.upper()
+    except Exception as e:
+        print(f"Warning: Could not load original Excel file: {e}")
+        df_original = None
     
     # Check cache
     current_hash = get_file_hash(EXCEL_FILE_PATH)
@@ -332,58 +471,83 @@ def check_birthdays_and_send_email():
             raise Exception(f"Error reading Excel file: {e}")
 
         # --- Data Validation and Cleaning ---
-        # Clean column headers: remove whitespace and convert to uppercase
+        # Clean column headers
         df.columns = df.columns.str.strip().str.upper()
 
-        # Now, check for the cleaned column names
+        # Check for required columns
         if "EMAIL" not in df.columns or "DOB" not in df.columns:
             raise Exception("Error: Excel file must contain 'EMAIL' and 'DOB' columns.")
 
-        # Validate and clean 'EMAIL' column using strict rules
-        initial_count = len(df)
+        # Get MRN and FULLNAME columns
+        mrn_col = 'MEMBERSHIPNO' if 'MEMBERSHIPNO' in df.columns else None
+        name_col = 'FULLNAME' if 'FULLNAME' in df.columns else None
+        
+        # Create index for lookups
+        df['_raw_email'] = df['EMAIL'].astype(str)
+        
+        # Validate and clean emails
         invalid_emails = []
-
-        def validate_email_entry(val, invalid_emails):
+        
+        def validate_email_entry(row_val, mrn, name, invalid_emails):
+            val = row_val
             if not val or str(val).lower() in ['nan', 'none', '']:
-                invalid_emails.append(str(val))
+                invalid_emails.append({'mrn': str(mrn) if pd.notna(mrn) else 'N/A', 'name': str(name) if pd.notna(name) else 'N/A', 'email': str(val)})
                 return []
-            # Split by comma
-            emails = [e.strip() for e in str(val).split(',') if e.strip()]
+            
+            # Split by comma or semicolon
+            delimiters = [',', ';']
+            emails = []
+            for d in delimiters:
+                if d in str(val):
+                    emails = [e.strip() for e in str(val).split(d) if e.strip()]
+                    break
+            if not emails:
+                emails = [str(val).strip()]
+            
             valid_emails = []
             for email in emails:
                 cleaned = clean_email_raw(email)
                 if not cleaned:
                     continue
-                original_cleaned = cleaned
+                
                 if not is_valid_email_format(cleaned):
                     # Try correction
                     corrected = attempt_email_correction(cleaned)
                     if corrected and is_valid_email_format(corrected):
-                        # domain = corrected.rsplit('@', 1)[-1]
-                        # if has_mx_record(domain):
                         analytics['corrections'].append(f"Corrected '{email}' to '{corrected}'")
+                        corrections_details.append({
+                            'mrn': str(mrn) if pd.notna(mrn) else 'N/A',
+                            'name': str(name) if pd.notna(name) else 'N/A',
+                            'original': email,
+                            'corrected': corrected
+                        })
                         cleaned = corrected
-                        # else:
-                        #     continue
                     else:
+                        # Invalid
+                        invalid_emails.append({'mrn': str(mrn) if pd.notna(mrn) else 'N/A', 'name': str(name) if pd.notna(name) else 'N/A', 'email': email})
                         continue
-                # MX check (optional)
-                # domain = cleaned.rsplit('@', 1)[-1]
-                # if not has_mx_record(domain):
-                #     continue
+                
                 valid_emails.append(cleaned)
+            
             if not valid_emails:
-                invalid_emails.append(str(val))
+                invalid_emails.append({'mrn': str(mrn) if pd.notna(mrn) else 'N/A', 'name': str(name) if pd.notna(name) else 'N/A', 'email': str(val)})
+            
             return valid_emails
 
-        df['EMAIL'] = df['EMAIL'].apply(lambda x: validate_email_entry(x, invalid_emails))
+        # Apply validation
+        df['EMAIL'] = df.apply(lambda row: validate_email_entry(row['EMAIL'], row.get(mrn_col), row.get(name_col), invalid_emails), axis=1)
+        
         # Drop rows without valid emails
         df = df[df['EMAIL'].apply(len) > 0]
         analytics['valid_emails'] = len(df)
-        analytics['invalid_emails'] = invalid_emails
+        analytics['invalid_emails'] = [i['email'] for i in invalid_emails]
         
         # Save to cache
         save_cache(current_hash, df, analytics)
+    
+    # Store detailed invalid emails and corrections
+    analytics['_invalid_details'] = invalid_emails
+    analytics['_corrections_details'] = corrections_details
     
     # --- Birthday Checking ---
     df['DOB'] = pd.to_datetime(df['DOB'], errors='coerce')
@@ -393,13 +557,38 @@ def check_birthdays_and_send_email():
     birthdays_today = df[df['DOB'].dt.month.eq(today.month) & df['DOB'].dt.day.eq(today.day)]
     analytics['birthdays_found'] = len(birthdays_today)
     
-    # Track today's birthdays with MRN if available
-    mrn_col = 'MRN' if 'MRN' in df.columns else None
-    for index, row in birthdays_today.iterrows():
-        emails = row['EMAIL']
-        mrn = row.get(mrn_col, 'N/A') if mrn_col else 'N/A'
-        for email in emails:
-            analytics['today_birthdays'].append({'mrn': str(mrn), 'email': email})
+    # Track today's birthdays with MRN and FULLNAME
+    mrn_col = 'MEMBERSHIPNO' if 'MEMBERSHIPNO' in df.columns else None
+    name_col = 'FULLNAME' if 'FULLNAME' in df.columns else None
+    
+    # If MRN not in cached df, load from original Excel
+    if mrn_col is None or df[mrn_col].isna().all():
+        try:
+            df_original = pd.read_excel(EXCEL_FILE_PATH)
+            df_original.columns = df_original.columns.str.strip().str.upper()
+            # Create a mapping of email to MRN and FULLNAME
+            df_original['EMAIL_CLEAN'] = df_original['EMAIL'].apply(lambda x: clean_email_raw(str(x)) if pd.notna(x) else None)
+            email_to_mrn = dict(zip(df_original['EMAIL_CLEAN'], df_original['MEMBERSHIPNO']))
+            email_to_name = dict(zip(df_original['EMAIL_CLEAN'], df_original['FULLNAME']))
+            
+            # Update birthdays with MRN and NAME from original data
+            for bday in analytics['today_birthdays']:
+                email = bday.get('email', '')
+                clean_email = clean_email_raw(email)
+                bday['mrn'] = str(email_to_mrn.get(clean_email, email_to_mrn.get(email, 'N/A')))
+                bday['name'] = str(email_to_name.get(clean_email, email_to_name.get(email, 'N/A')))
+        except Exception as e:
+            print(f"Warning: Could not load MRN from original data: {e}")
+    else:
+        for index, row in birthdays_today.iterrows():
+            emails = row['EMAIL']
+            mrn = row.get(mrn_col, 'N/A') if mrn_col else 'N/A'
+            name = row.get(name_col, 'N/A') if name_col else 'N/A'
+            for email in emails:
+                bday = next((b for b in analytics['today_birthdays'] if b['email'] == email), None)
+                if bday:
+                    bday['mrn'] = str(mrn) if pd.notna(mrn) else 'N/A'
+                    bday['name'] = str(name) if pd.notna(name) else 'N/A'
     
     if birthdays_today.empty:
         print("No birthdays today.")
@@ -439,7 +628,19 @@ if __name__ == "__main__":
     try:
         status_message, analytics = check_birthdays_and_send_email()
         
-        # Create detailed report
+        # Get details for PDF
+        invalid_details = analytics.get('_invalid_details', [])
+        corrections_details = analytics.get('_corrections_details', [])
+        
+        # Generate PDF Report
+        pdf_file = generate_pdf_report(
+            analytics, 
+            status_message, 
+            invalid_details=invalid_details,
+            corrections_details=corrections_details
+        )
+        
+        # Create detailed text report
         mode_note = " [DRY RUN - NO EMAILS SENT]" if not SEND_EMAIL_ENABLED else ""
         report = f"{status_message}{mode_note}\n\n--- Analytics ---\n"
         for k, v in analytics.items():
@@ -458,29 +659,38 @@ if __name__ == "__main__":
             report += f"\n--- Today's Birthdays ({len(analytics['today_birthdays'])}) ---\n"
             for i, bday in enumerate(analytics['today_birthdays'], 1):
                 mrn = bday.get('mrn', 'N/A')
+                name = bday.get('name', 'N/A')
                 email = bday.get('email', 'N/A')
-                report += f"{i}. (MRN: {mrn}) - {email}\n"
+                report += f"{i}. (MRN: {mrn}) {name} - {email}\n"
         
         # Prepend dry run note to subject if in dry run mode
         subject_prefix = "[DRY RUN] " if not SEND_EMAIL_ENABLED else ""
         
-        # Send notifications
-        send_notification_email(f"{subject_prefix}Birthday Cron Job: Daily Report", report)
+        # Email body for supervisor
+        supervisor_body = """Dear Supervisor,
+
+Kindly find attached the Analytics of Today's membership Birthday candidates.
+
+Best regards,
+NCS Birthday Mailer
+
+---
+
+""" + report
+        
+        # Send notifications with PDF attachment
+        send_notification_email(f"{subject_prefix}Birthday Cron Job: Daily Report", supervisor_body, pdf_file)
         send_telegram_notification(f"*Birthday Cron Job: Daily Report{mode_note}*\n\n{report}")
 
     except Exception as e:
         error_message = f"Birthday Cron Job: FAILED\n\nError: {e}"
-        # For Telegram, send a shorter message without the full traceback for readability
         telegram_error_message = f"*Birthday Cron Job: FAILED*\n\n`{e}`"
-        
-        # For email, include the full traceback
         full_error_message = f"{error_message}\n\n{traceback.format_exc()}"
         
         print(full_error_message)
-        # Send notifications
         send_notification_email("Birthday Cron Job: FAILED", full_error_message)
         send_telegram_notification(telegram_error_message)
-        analytics = {'total_rows': 0, 'valid_emails': 0, 'birthdays_found': 0, 'emails_sent': 0, 'send_failures': 0, 'corrections': [], 'invalid_emails': [], 'skipped_sends': 0, 'today_birthdays': []}  # Default on failure
+        analytics = {'total_rows': 0, 'valid_emails': 0, 'birthdays_found': 0, 'emails_sent': 0, 'send_failures': 0, 'corrections': [], 'invalid_emails': [], 'skipped_sends': 0, 'today_birthdays': [], '_invalid_details': [], '_corrections_details': []}
 
     # Print analytics
     print("\n--- Analytics ---")
