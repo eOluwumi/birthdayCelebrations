@@ -233,8 +233,9 @@ def retry_sendmail(server, sender, recipients, msg, max_retries=3, backoff=2):
     return False
 
 # --- File Paths ---
-EXCEL_FILE_PATH = "January_2026.xlsx"
-BIRTHDAY_IMAGE_PATH = "birthday.png"
+EXCEL_FILE_PATH = "data/January_2026.xlsx"
+BIRTHDAY_IMAGE_PATH = "picture/birthday.png"
+NCS_LOGO_PATH = "picture/ncs_logo.png"
 CACHE_FILE_PATH = "email_cache.pkl"
 
 # --- Email Content ---
@@ -349,8 +350,8 @@ def generate_pdf_report(analytics, status_message, invalid_details=None, correct
     
     class PDFReport(FPDF):
         def header(self):
-            if os.path.exists("ncs_logo.png"):
-                self.image("ncs_logo.png", 10, 8, 33)
+            if os.path.exists(NCS_LOGO_PATH):
+                self.image(NCS_LOGO_PATH, 10, 8, 33)
             
             self.set_font("Arial", "B", 16)
             self.set_text_color(0, 51, 102)
@@ -384,7 +385,7 @@ def generate_pdf_report(analytics, status_message, invalid_details=None, correct
     # Summary Section as Table
     pdf.set_font("Arial", "B", 14)
     pdf.set_text_color(0, 51, 102)
-    pdf.cell(0, 10, "1. Analytics", 0, 1)
+    pdf.cell(0, 10, "A. Analytics", 0, 1)
     pdf.ln(3)
     
     # Table header
@@ -413,7 +414,7 @@ def generate_pdf_report(analytics, status_message, invalid_details=None, correct
     
     for i, (label, value) in enumerate(summary_items, 1):
         fill = (i % 2 == 0)
-        pdf.cell(15, 7, str(i), 1, 0, "C", fill)
+        pdf.cell(15, 7, int_to_roman(i).lower(), 1, 0, "C", fill)
         pdf.cell(85, 7, label, 1, 0, "L", fill)
         pdf.cell(0, 7, str(value), 1, 1, "C", fill)
     
@@ -423,7 +424,7 @@ def generate_pdf_report(analytics, status_message, invalid_details=None, correct
     if analytics.get('today_birthdays'):
         pdf.set_font("Arial", "B", 14)
         pdf.set_text_color(0, 51, 102)
-        pdf.cell(0, 10, f"2. Today's Birthdays ({len(analytics['today_birthdays'])})", 0, 1)
+        pdf.cell(0, 10, f"B. Birthdays Today ({len(analytics['today_birthdays'])})", 0, 1)
         pdf.ln(3)
         
         # Table header
@@ -442,7 +443,7 @@ def generate_pdf_report(analytics, status_message, invalid_details=None, correct
         
         for i, bday in enumerate(analytics['today_birthdays'], 1):
             fill = (i % 2 == 0)
-            roman_num = int_to_roman(i)
+            roman_num = int_to_roman(i).lower()
             pdf.cell(15, 7, roman_num, 1, 0, "C", fill)
             pdf.cell(35, 7, format_mrn(bday.get('mrn', 'N/A')), 1, 0, "C", fill)
             pdf.cell(60, 7, clean_name(bday.get('name', 'N/A')), 1, 0, "L", fill)
@@ -454,7 +455,7 @@ def generate_pdf_report(analytics, status_message, invalid_details=None, correct
     if corrections_details:
         pdf.set_font("Arial", "B", 14)
         pdf.set_text_color(0, 51, 102)
-        pdf.cell(0, 10, f"3. Email Corrections ({len(corrections_details)})", 0, 1)
+        pdf.cell(0, 10, f"C. Email Corrections ({len(corrections_details)})", 0, 1)
         pdf.ln(3)
         
         # Table header
@@ -473,7 +474,7 @@ def generate_pdf_report(analytics, status_message, invalid_details=None, correct
         
         for i, correction in enumerate(corrections_details, 1):
             fill = (i % 2 == 0)
-            pdf.cell(15, 7, str(i), 1, 0, "C", fill)
+            pdf.cell(15, 7, int_to_roman(i).lower(), 1, 0, "C", fill)
             pdf.cell(35, 7, format_mrn(correction.get('mrn', 'N/A')), 1, 0, "C", fill)
             pdf.cell(50, 7, str(correction.get('original', 'N/A')), 1, 0, "L", fill)
             pdf.cell(0, 7, str(correction.get('corrected', 'N/A')), 1, 1, "L", fill)
@@ -484,7 +485,7 @@ def generate_pdf_report(analytics, status_message, invalid_details=None, correct
     if invalid_details:
         pdf.set_font("Arial", "B", 14)
         pdf.set_text_color(204, 0, 0)
-        pdf.cell(0, 10, f"4. Invalid Emails ({len(invalid_details)})", 0, 1)
+        pdf.cell(0, 10, f"D. Invalid Emails ({len(invalid_details)})", 0, 1)
         pdf.ln(3)
         
         # Table header
@@ -503,7 +504,7 @@ def generate_pdf_report(analytics, status_message, invalid_details=None, correct
         
         for i, invalid in enumerate(invalid_details, 1):
             fill = (i % 2 == 0)
-            pdf.cell(15, 7, str(i), 1, 0, "C", fill)
+            pdf.cell(15, 7, int_to_roman(i).lower(), 1, 0, "C", fill)
             pdf.cell(35, 7, format_mrn(invalid.get('mrn', 'N/A')), 1, 0, "C", fill)
             pdf.cell(60, 7, clean_name(invalid.get('name', 'N/A')), 1, 0, "L", fill)
             pdf.cell(0, 7, str(invalid.get('email', 'N/A')), 1, 1, "L", fill)
@@ -774,16 +775,12 @@ if __name__ == "__main__":
         
         subject_prefix = "[DRY RUN] " if not SEND_EMAIL_ENABLED else ""
         
-        supervisor_body = f"""Dear Supervisor,
+        supervisor_body = """Dear Supervisor,
 
 Kindly find attached the Analytics of Today's membership Birthday candidates.
 
 Best regards,
-NCS Birthday Mailer
-
----
-
-{report}"""
+NCS Birthday Mailer"""
         
         send_notification_email(f"{subject_prefix}Birthday Cron Job: Daily Report", supervisor_body, pdf_file)
         send_telegram_notification(f"*Birthday Cron Job: Daily Report{mode_note}*\n\n{report}")

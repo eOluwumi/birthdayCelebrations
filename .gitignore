@@ -27,3 +27,17 @@ Thumbs.db
 
 # Temporary files
 *.tmp
+
+# Data & reports
+data/
+report/
+*.xlsx
+*.pdf
+*.pkl
+
+# Images (generated)
+picture/
+*.png
+
+# Logs
+*.log
