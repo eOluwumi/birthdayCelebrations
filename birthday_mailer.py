@@ -50,6 +50,29 @@ try:
 except Exception:
     MX_CHECK_AVAILABLE = False
 
+def int_to_roman(num):
+    """Convert integer to Roman numeral."""
+    val = [
+        1000, 900, 500, 400,
+        100, 90, 50, 40,
+        10, 9, 5, 4,
+        1
+    ]
+    syms = [
+        'M', 'CM', 'D', 'CD',
+        'C', 'XC', 'L', 'XL',
+        'X', 'IX', 'V', 'IV',
+        'I'
+    ]
+    roman_num = ''
+    i = 0
+    while num > 0:
+        for _ in range(num // val[i]):
+            roman_num += syms[i]
+            num -= val[i]
+        i += 1
+    return roman_num.lower()
+
 def clean_name(value):
     """Apply PROPER(TRIM()) to names."""
     if value is None:
@@ -103,6 +126,45 @@ def has_mx_record(domain):
         return len(answers) > 0
     except Exception:
         return False
+
+def check_domain_availability(domain):
+    """
+    Check if an email domain is available/reachable.
+    Returns (True, None) if domain is valid and has MX records.
+    Returns (False, reason) if domain is unavailable.
+    """
+    if not domain:
+        return False, "Empty domain"
+    
+    # Check for common invalid domains
+    invalid_domains = ['gmail.co', 'gmaill.com', 'gmil.com', 'yhoo.com', 'yaho.com', 
+                       'hotmal.com', 'hormail.com', 'outlok.com', 'test.com', 'example.com']
+    if domain.lower() in invalid_domains:
+        return False, "Known invalid domain"
+    
+    # Check if domain has MX records
+    if MX_CHECK_AVAILABLE:
+        try:
+            answers = dns.resolver.resolve(domain, 'MX', timeout=5)
+            if len(answers) > 0:
+                return True, None
+            else:
+                return False, "No MX records"
+        except dns.resolver.NoAnswer:
+            return False, "No MX records"
+        except dns.resolver.NXDOMAIN:
+            return False, "Domain not found"
+        except dns.resolver.Timeout:
+            return False, "MX lookup timeout"
+        except Exception:
+            return False, "MX lookup failed"
+    
+    # If MX check not available, do basic format check
+    domain_parts = domain.split('.')
+    if len(domain_parts) < 2:
+        return False, "Invalid domain format"
+    
+    return True, None
 
 def get_file_hash(filepath):
     """Compute SHA256 hash of the file."""
@@ -322,7 +384,7 @@ def generate_pdf_report(analytics, status_message, invalid_details=None, correct
     # Summary Section as Table
     pdf.set_font("Arial", "B", 14)
     pdf.set_text_color(0, 51, 102)
-    pdf.cell(0, 10, "1. Summary", 0, 1)
+    pdf.cell(0, 10, "1. Analytics", 0, 1)
     pdf.ln(3)
     
     # Table header
@@ -380,7 +442,8 @@ def generate_pdf_report(analytics, status_message, invalid_details=None, correct
         
         for i, bday in enumerate(analytics['today_birthdays'], 1):
             fill = (i % 2 == 0)
-            pdf.cell(15, 7, str(i), 1, 0, "C", fill)
+            roman_num = int_to_roman(i)
+            pdf.cell(15, 7, roman_num, 1, 0, "C", fill)
             pdf.cell(35, 7, format_mrn(bday.get('mrn', 'N/A')), 1, 0, "C", fill)
             pdf.cell(60, 7, clean_name(bday.get('name', 'N/A')), 1, 0, "L", fill)
             pdf.cell(0, 7, str(bday.get('email', 'N/A')), 1, 1, "L", fill)
