@@ -1,43 +1,62 @@
+# =========================
 # Python cache
+# =========================
 __pycache__/
 *.pyc
 *.pyo
 
+# =========================
 # Virtual environments
+# =========================
 .venv/
 venv/
 env/
 
+# =========================
 # Environment variables / secrets
+# =========================
 .env
 *.env
 config.yaml
 secrets.yaml
 
+# =========================
 # Logs
+# =========================
 *.log
 
+# =========================
 # OS files
+# =========================
 .DS_Store
 Thumbs.db
 
+# =========================
 # IDE
+# =========================
 .vscode/
 .idea/
 
+# =========================
 # Temporary files
+# =========================
 *.tmp
 
-# Data & reports
-data/
-report/
+# =========================
+# Runtime data (DO NOT TRACK)
+# =========================
+*.pkl
 *.xlsx
 *.pdf
-*.pkl
 
-# Images (generated)
-picture/
-*.png
+# =========================
+# Optional folders (only if truly runtime-generated)
+# =========================
+data/
+report/
 
-# Logs
-*.log
+# =========================
+# Images (be careful here)
+# =========================
+# Ignore ONLY generated images, not assets
+generated_images/

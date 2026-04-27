@@ -34,7 +34,11 @@ TELEGRAM_CHAT_ID=
 
 ### 3. Prepare the Member List
 
-Place your Excel file named `December.xlsx` in the same directory as the script. The file must have at least two columns:
+Place your monthly Excel file inside the `data/` folder using this naming convention:
+
+- `MM.Month.xlsx` (example: `03.March.xlsx`)
+
+The script automatically picks the file for the current month based on `today()`. The file must have at least two columns:
 - `EMAIL`: The email address of the member.
 - `DOB`: The member's birthday in `YYYY-MM-DD` format.
 
@@ -47,7 +51,7 @@ Here is an example of how the Excel file should be structured:
 
 ### 4. Add the Birthday Image
 
-Place the birthday image you want to send in the same directory as the script and name it `birthday.png`.
+Place the birthday image at `picture/birthday.png`.
 
 ## Autonomous Notifications
 
