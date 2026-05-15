@@ -147,6 +147,181 @@ chmod 700 data
 chmod 600 data/*.xlsx
 ```
 
+## Cybersecurity Posture
+
+This system should be operated with a private-by-default security posture. The VM may host automation workloads and local AI tooling, but public exposure should be minimized.
+
+### Local Ollama API posture
+
+Ollama's API is a local runtime interface, not an external third-party API by default. It should remain private to the VM unless there is a deliberate, authenticated, and documented reason to expose it.
+
+Preferred posture:
+
+```text
+Ollama listens locally on 127.0.0.1:11434
+Local tools reach it through SSH tunnel or private Tailscale paths
+Azure NSG does not expose port 11434 publicly
+```
+
+Avoid:
+
+```text
+OLLAMA_HOST=0.0.0.0:11434 with public NSG access
+Public reverse proxy without authentication
+Opening port 11434 to 0.0.0.0/0
+```
+
+Check current Ollama listener:
+
+```bash
+sudo ss -lntp | grep 11434
+```
+
+Preferred result:
+
+```text
+127.0.0.1:11434
+```
+
+If `0.0.0.0:11434` appears, review whether this is intentional and whether Azure NSG/Tailscale restrictions still protect the service.
+
+Check Ollama service configuration:
+
+```bash
+systemctl cat ollama
+```
+
+Look for broad binding such as:
+
+```text
+OLLAMA_HOST=0.0.0.0:11434
+```
+
+If broad binding is not required, keep Ollama local-only and use SSH tunneling:
+
+```powershell
+ssh -L 11434:localhost:11434 -i $env:USERPROFILE\.ssh\vm-ollama-lab-01_key.pem azureuser@100.71.153.60
+```
+
+Then local applications can call:
+
+```text
+http://localhost:11434
+```
+
+while inference still runs on the Azure VM.
+
+### SSH posture
+
+Primary access should remain:
+
+```text
+Tailscale + SSH key
+```
+
+Recommended SSH posture:
+
+```text
+PasswordAuthentication no
+PubkeyAuthentication yes
+PermitRootLogin no
+```
+
+Do not change SSH configuration casually. Before restarting SSH, always confirm a second active login works.
+
+Anti-lockout checklist:
+
+```bash
+whoami
+hostname
+ls -la ~/.ssh
+cat ~/.ssh/authorized_keys
+```
+
+On the local PC, confirm the private key exists:
+
+```powershell
+ls $env:USERPROFILE\.ssh\vm-ollama-lab-01_key.pem
+```
+
+Test a second session before restarting SSH:
+
+```powershell
+ssh -i $env:USERPROFILE\.ssh\vm-ollama-lab-01_key.pem azureuser@100.71.153.60
+```
+
+Only after confirming a second session should SSH be restarted:
+
+```bash
+sudo systemctl restart ssh
+```
+
+### Public IP / NSG posture
+
+Public SSH should be treated as emergency access only.
+
+Preferred:
+
+```text
+Tailscale access as primary
+Azure Portal / Run Command / Serial Console as backup
+Public SSH restricted to specific trusted IPs only when required
+```
+
+Avoid:
+
+```text
+0.0.0.0/0 → TCP 22
+0.0.0.0/0 → TCP 11434
+```
+
+Changing home/office IPs should not disrupt normal access because Tailscale is the primary path.
+
+### Local model inference posture
+
+For local LLM usage, prompts and outputs stay within the VM when:
+
+```text
+The model is running locally through Ollama
+The Ollama endpoint is local/private
+No external API provider is called
+No public endpoint exposes inference
+```
+
+Inference becomes exposed only if the endpoint is deliberately bound to public interfaces, proxied publicly, or made reachable through permissive network rules.
+
+Operational rule:
+
+```text
+The API is not the enemy. Public exposure is the enemy.
+```
+
+### Periodic security checks
+
+Run periodically:
+
+```bash
+# Listening services
+sudo ss -lntp
+
+# Ollama binding
+sudo ss -lntp | grep 11434 || true
+systemctl cat ollama 2>/dev/null || true
+
+# SSH status and config posture
+systemctl status ssh --no-pager
+sudo grep -E "PasswordAuthentication|PubkeyAuthentication|PermitRootLogin" /etc/ssh/sshd_config
+
+# Project secrets and Git tracking
+cd /PROJECT2026/cronjobs/ncsbirthday/birthdayCelebrations
+ls -la .env
+git status
+
+# Data permissions
+ls -ld data
+ls -la data | head
+```
+
 ## Daily Cron
 
 The main cron entry should be:
